@@ -1,0 +1,19 @@
+{
+	"node": "n8n-nodes-onec",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Data & Storage", "Development", "Transform"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://www.kodyaz.az"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://www.npmjs.com/package/n8n-nodes-onec"
+			}
+		]
+	},
+	"alias": ["1C", "1C:Enterprise", "Batch", "Trigger", "Watch"]
+}
