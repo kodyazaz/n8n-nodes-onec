@@ -6,7 +6,7 @@
 
 ## Qurulma
 
-1. 1C tərəfdə HTTP servisi qurun: [təlimat](docs/1c-setup.az.md).
+1. 1C tərəfdə hazır [1C Universal API](https://github.com/kodyazaz/1c-universal-api) genişlənməsini quraşdırın və ya HTTP servisini əl ilə qurun: [təlimat](docs/1c-setup.az.md).
 2. n8n-də **Settings → Community Nodes → Install** bölməsinə `n8n-nodes-onec` yazın.
 3. **1C API** credential yaradın: Base URL (`http://server/baza/hs/api`), istifadəçi və şifrə.
 

@@ -2,6 +2,8 @@
 
 Bu bölmə 1C:Enterprise serverində Universal REST API HTTP Servisinin necə qurulacağını addım-addım izah edir.
 
+> Kodu əl ilə köçürmək istəmirsinizsə, hazır [1C Universal API](https://github.com/kodyazaz/1c-universal-api) genişlənməsini quraşdırın. Onun kök URL-i `uapi`-dir.
+
 ### Addım 1: HTTP Servisin Yaradılması
 
 1. **1C Konfiqurator**-u açın

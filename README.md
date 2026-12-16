@@ -10,6 +10,7 @@ An [n8n](https://n8n.io) community node for **1C:Enterprise**: read, write and w
 ## Requirements
 
 - A 1C infobase that publishes the HTTP service described in the [1C setup guide](docs/1c-setup.az.md) (in Azerbaijani, with full BSL code)
+- Or install the ready-made [1C Universal API](https://github.com/kodyazaz/1c-universal-api) extension, without changing your configuration
 - A self-hosted n8n instance
 
 ## Install
