@@ -11,6 +11,7 @@
 - Failed POST requests are no longer retried.
 
 ### Fixed
+- Errors now include the explanation returned by 1C, also with Continue On Fail.
 - Watch Metadata Changes reported every object as new on the first change and could miss removals.
 - Watch New Documents read only the first page and sent dates with milliseconds and a UTC marker.
 - Object names containing digits or underscores were rejected when typed by path.

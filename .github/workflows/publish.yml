@@ -41,6 +41,8 @@ jobs:
         #   .npmrc here before publishing.
         run: |
           [ -n "$NPM_TOKEN" ] && npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          # Pre-releases such as 1.0.0-rc.1 must not become the `latest` version.
+          case "$GITHUB_REF_NAME" in *-*) export npm_config_tag=rc ;; esac
           npm run release
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

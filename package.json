@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-onec",
-	"version": "1.0.0",
+	"version": "1.0.0-rc.1",
 	"description": "n8n community node for 1C:Enterprise: read, write and watch 1C data over HTTP. By KodYaz",
 	"license": "MIT",
 	"homepage": "https://github.com/kodyazaz/n8n-nodes-onec#readme",
