@@ -19,6 +19,33 @@ export function isRetryable(error: unknown): boolean {
 	return [err.code, err.cause?.code].some((code) => RETRYABLE_CODES.has(String(code)));
 }
 
+/** The explanation the 1C service put in the response body, if there is one. */
+export function oneCErrorDetail(error: unknown): string {
+	const err = (error ?? {}) as {
+		message?: string;
+		response?: { data?: unknown; body?: unknown };
+		cause?: { response?: { data?: unknown; body?: unknown } };
+		context?: { data?: unknown };
+	};
+	const response = err.response ?? err.cause?.response;
+	let data: unknown = response?.data ?? response?.body ?? err.context?.data;
+
+	if (typeof data === 'string') {
+		try {
+			data = JSON.parse(data);
+		} catch {
+			// Not JSON: 1C web server errors arrive as plain text.
+		}
+	}
+
+	let detail = '';
+	if (typeof data === 'string') detail = data;
+	else if (Array.isArray(data)) detail = data.filter((row) => typeof row === 'string').join('; ');
+	else if (data && typeof data === 'object') detail = String((data as { error?: unknown }).error ?? '');
+
+	return detail.trim().slice(0, 500) || err.message || '';
+}
+
 export async function oneCApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
@@ -50,9 +77,12 @@ export async function oneCApiRequest(
 				await sleep(RETRY_DELAYS[attempt]);
 				continue;
 			}
+			const detail = oneCErrorDetail(error);
 			throw new NodeApiError(this.getNode(), error as JsonObject, {
-				message: 'The request to the 1C server failed',
-				description: (error as Error).message,
+				message: detail
+					? `The request to the 1C server failed: ${detail}`
+					: 'The request to the 1C server failed',
+				description: detail,
 			});
 		}
 	}
