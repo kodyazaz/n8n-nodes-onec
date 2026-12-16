@@ -1,19 +1,29 @@
 {
-	"node": "n8n-nodes-onec",
+	"node": "n8n-nodes-onec.oneCKodyaz",
 	"nodeVersion": "1.0",
 	"codexVersion": "1.0",
-	"categories": ["Data & Storage", "Development", "Transform"],
+	"categories": [
+		"Data & Storage",
+		"Development",
+		"Transform"
+	],
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": "https://www.kodyaz.az"
+				"url": "https://github.com/kodyazaz/n8n-nodes-onec#credentials"
 			}
 		],
 		"primaryDocumentation": [
 			{
-				"url": "https://www.npmjs.com/package/n8n-nodes-onec"
+				"url": "https://github.com/kodyazaz/n8n-nodes-onec#readme"
 			}
 		]
 	},
-	"alias": ["1C", "1C:Enterprise", "Batch", "Trigger", "Watch"]
+	"alias": [
+		"1C",
+		"1C:Enterprise",
+		"Batch",
+		"Trigger",
+		"Watch"
+	]
 }

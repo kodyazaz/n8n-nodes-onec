@@ -1,53 +1,38 @@
+/* eslint-disable @n8n/community-nodes/no-restricted-imports */
 import { describe, it, expect } from 'vitest';
+import { isRetryable, oneCErrorDetail } from '../nodes/OneC/shared/transport';
 
-function isRetryable(error: unknown): boolean {
-	if (!error || typeof error !== 'object') return false;
-	const err = error as Record<string, unknown>;
-	if (err.httpCode && [429, 503].includes(Number(err.httpCode))) return true;
-	if (err.code && ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND'].includes(String(err.code))) return true;
-	return false;
-}
+describe('isRetryable', () => {
+	it.each([
+		{ httpCode: 429 },
+		{ httpCode: '503' },
+		{ code: 'ETIMEDOUT' },
+		{ cause: { code: 'ECONNRESET' } },
+	])('retries %o', (error) => expect(isRetryable(error)).toBe(true));
 
-const RETRY_DELAYS = [3000, 5000, 10000];
+	it.each([{ httpCode: 404 }, { httpCode: 500 }, {}, null, undefined])(
+		'does not retry %o',
+		(error) => expect(isRetryable(error)).toBe(false),
+	);
+});
 
-describe('Retry logic', () => {
-	it('429 Too Many Requests retryable olmalıdır', () => {
-		expect(isRetryable({ httpCode: 429 })).toBe(true);
+describe('oneCErrorDetail', () => {
+	const failed = (data: unknown) => ({
+		message: 'Request failed with status code 400',
+		response: { data },
 	});
 
-	it('503 Service Unavailable retryable olmalıdır', () => {
-		expect(isRetryable({ httpCode: 503 })).toBe(true);
-	});
+	it.each([
+		[{ error: 'Object not found' }, 'Object not found'],
+		['{"error": "Object not found"}', 'Object not found'],
+		[['Only catalogs and documents'], 'Only catalogs and documents'],
+		['Internal 1C error', 'Internal 1C error'],
+	])('reads the 1C explanation from %o', (data, expected) =>
+		expect(oneCErrorDetail(failed(data))).toBe(expected),
+	);
 
-	it('ETIMEDOUT retryable olmalıdır', () => {
-		expect(isRetryable({ code: 'ETIMEDOUT' })).toBe(true);
-	});
-
-	it('ECONNREFUSED retryable olmalıdır', () => {
-		expect(isRetryable({ code: 'ECONNREFUSED' })).toBe(true);
-	});
-
-	it('404 Not Found retryable OLMAMALIDIR', () => {
-		expect(isRetryable({ httpCode: 404 })).toBe(false);
-	});
-
-	it('500 Internal Server retryable OLMAMALIDIR', () => {
-		expect(isRetryable({ httpCode: 500 })).toBe(false);
-	});
-
-	it('null error retryable deyil', () => {
-		expect(isRetryable(null)).toBe(false);
-	});
-
-	it('undefined error retryable deyil', () => {
-		expect(isRetryable(undefined)).toBe(false);
-	});
-
-	it('retry delay-lər artan olmalıdır', () => {
-		expect(RETRY_DELAYS[0]).toBe(3000);
-		expect(RETRY_DELAYS[1]).toBe(5000);
-		expect(RETRY_DELAYS[2]).toBe(10000);
-		expect(RETRY_DELAYS[0]).toBeLessThan(RETRY_DELAYS[1]);
-		expect(RETRY_DELAYS[1]).toBeLessThan(RETRY_DELAYS[2]);
+	it('falls back to the transport message', () => {
+		expect(oneCErrorDetail(failed(undefined))).toBe('Request failed with status code 400');
+		expect(oneCErrorDetail(new Error('connect ECONNREFUSED'))).toBe('connect ECONNREFUSED');
 	});
 });
