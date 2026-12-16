@@ -7,6 +7,14 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
+import { fetchPages } from './shared/pagination';
+import {
+	diffKeys,
+	extractEntityPath,
+	metadataKey,
+	toOneCDateTime,
+	type MetadataItem,
+} from './shared/helpers';
 import { oneCApiRequest } from './shared/transport';
 import { getEntityTypes } from './listSearch/getEntityTypes';
 import { getEntityFields } from './listSearch/getEntityFields';
@@ -18,8 +26,8 @@ export class OneCKodyaz implements INodeType {
 		icon: { light: 'file:../../icons/onec.svg', dark: 'file:../../icons/onec.dark.svg' },
 		group: ['transform'],
 		version: 1,
-		subtitle: '={{ $parameter["operation"] === "getMetadata" ? "Metadata Əldə Et" : $parameter["operation"] === "getEntities" ? "Məlumatları Oxu" : $parameter["operation"] === "getCount" ? "Sayını Öyrən" : $parameter["operation"] === "getEntitySchema" ? "JSON Strukturunu Öyrən" : $parameter["operation"] === "createOrUpdate" ? "Yarat / Yenilə" : $parameter["operation"] === "rawRequest" ? "Xüsusi Sorğu (Raw)" : $parameter["operation"] === "watchDocuments" ? "Yeni Sənədləri İzlə" : $parameter["operation"] === "watchMetadata" ? "Metadata Dəyişikliklərini İzlə" : $parameter["operation"] === "batchRead" ? "Çoxlu Obyekt Oxu (Batch)" : $parameter["operation"] }}',
-		description: '1C:Enterprise serveri ilə işləmək üçün vahid node — kəşf, oxu, izləmə, yazma və toplu emal',
+		subtitle: '={{ $parameter["operation"] }}',
+		description: 'Read, write and watch 1C:Enterprise data over an HTTP service',
 		defaults: { name: '1C Kodyaz' },
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
@@ -27,211 +35,230 @@ export class OneCKodyaz implements INodeType {
 		credentials: [{ name: 'oneCApi', required: true }],
 		properties: [
 			{
-				displayName: 'Əməliyyat',
+				displayName: 'Operation',
 				name: 'operation',
 				type: 'options',
 				noDataExpression: true,
 				options: [
 					{
-						name: 'Metadata Əldə Et',
-						value: 'getMetadata',
-						action: '1C bazasındakı bütün obyekt tiplərini kəşf et',
-						description: '1C bazasındakı bütün aktiv Soraqça, Sənəd, Məlumat Reyestri və Yığım Reyestrlərini siyahı şəklində qaytarır',
-					},
-					{
-						name: 'Məlumatları Oxu',
-						value: 'getEntities',
-						action: 'Seçilmiş 1C obyektinin məlumatlarını oxu',
-						description: 'Səhifələmə və tarix filteri ilə seçilmiş 1C obyektinin (Soraqça, Sənəd, Reyestr) məlumatlarını oxuyur',
-					},
-					{
-						name: 'Sayını Öyrən',
-						value: 'getCount',
-						action: 'Seçilmiş 1C obyektindəki ümumi element sayını qaytar',
-						description: 'Seçilmiş 1C obyektinin yalnız ümumi element sayını sürətli şəkildə qaytarır (data yüklənmir)',
-					},
-					{
-						name: 'JSON Strukturunu Öyrən',
-						value: 'getEntitySchema',
-						action: 'Seçilmiş obyektin JSON sahə strukturunu göstər',
-						description: 'Seçilmiş 1C obyektindən ilk qeydi oxuyaraq onun JSON sahə adlarını nümunə dəyərlərlə birlikdə qaytarır. POST body hazırlamaq üçün istifadə olunur.',
-					},
-					{
-						name: 'Yarat / Yenilə',
-						value: 'createOrUpdate',
-						action: '1C obyektini yarat və ya yenilə (POST)',
-						description: 'POST sorğusu ilə 1C-də yeni soraqça elementi yaradır və ya mövcud elementi yeniləyir, yeni sənəd yaradır. JSON body strukturu üçün əvvəlcə JSON Strukturunu Öyrən əməliyyatını istifadə edin.',
-					},
-					{
-						name: 'Xüsusi Sorğu (Raw Request)',
-						value: 'rawRequest',
-						action: '1C API-ə xüsusi GET sorğusu göndər',
-						description: 'İstənilən 1C API endpointinə xüsusi URL və query parametrləri ilə GET sorğusu göndərmək üçün',
-					},
-					{
-						name: 'Yeni Sənədləri İzlə',
-						value: 'watchDocuments',
-						action: 'Seçilmiş sənəd tipində son yoxlamadan sonra yaranan yeni qeydləri tap',
-						description: 'Seçilmiş sənəd tipində son yoxlamadan sonra yaranan yeni qeydləri aşkarlayır. Schedule Trigger ilə birlikdə istifadə olunur.',
-					},
-					{
-						name: 'Metadata Dəyişikliklərini İzlə',
-						value: 'watchMetadata',
-						action: '1C bazasında yeni/silinmiş obyekt tiplərini aşkarla',
-						description: '1C bazasındakı metadata dəyişikliklərini izləyir — yeni və ya silinmiş obyekt tiplərini aşkarlayır. Schedule Trigger ilə birlikdə istifadə olunur.',
-					},
-					{
-						name: 'Çoxlu Obyekt Oxu (Batch)',
+						name: 'Batch Read',
 						value: 'batchRead',
-						action: 'Birdən çox 1C obyektini ardıcıl oxuyub vahid nəticədə birləşdir',
-						description: 'Birdən çox 1C obyektini ardıcıl oxuyur, hər obyektə etiket əlavə edir və nəticələri vahid çıxışda birləşdirir',
+						action: 'Read several 1C objects into one result',
+						description:
+							'Reads several objects one after another, labels each and returns a single result',
+					},
+					{
+						name: 'Count Records',
+						value: 'getCount',
+						action: 'Count records of a 1C object',
+						description: 'Returns only the number of records, without loading the data',
+					},
+					{
+						name: 'Create or Update',
+						value: 'createOrUpdate',
+						action: 'Create or update a 1C object',
+						description:
+							'Creates or updates a catalog item, or creates a document. Use Get Structure first to see the expected fields.',
+					},
+					{
+						name: 'Get Metadata',
+						value: 'getMetadata',
+						action: 'Get the list of 1C objects',
+						description:
+							'Lists all catalogs, documents, information registers and accumulation registers of the infobase',
+					},
+					{
+						name: 'Get Records',
+						value: 'getEntities',
+						action: 'Get records of a 1C object',
+						description:
+							'Reads records of a catalog, document or register with paging and a date filter',
+					},
+					{
+						name: 'Get Structure',
+						value: 'getEntitySchema',
+						action: 'Get the field structure of a 1C object',
+						description:
+							'Returns field names, types and example values taken from sample records. Useful for preparing a request body.',
+					},
+					{
+						name: 'Raw Request',
+						value: 'rawRequest',
+						action: 'Send a custom GET request to the 1C API',
+						description: 'Sends a GET request to any path of the 1C HTTP service',
+					},
+					{
+						name: 'Watch Metadata Changes',
+						value: 'watchMetadata',
+						action: 'Detect added or removed 1C objects',
+						description:
+							'Detects objects added to or removed from the configuration. Use it after a Schedule Trigger.',
+					},
+					{
+						name: 'Watch New Documents',
+						value: 'watchDocuments',
+						action: 'Find documents dated after the last check',
+						description:
+							'Finds documents dated after the last check. Use it after a Schedule Trigger.',
 					},
 				],
 				default: 'getMetadata',
 			},
 
-			// --- Entity Path (resourceLocator) ---
 			{
-				displayName: 'Obyekt',
+				displayName: 'Object',
 				name: 'entityPath',
 				type: 'resourceLocator',
 				default: { mode: 'list', value: '' },
 				required: true,
 				displayOptions: {
 					show: {
-						operation: ['getEntities', 'getCount', 'getEntitySchema', 'createOrUpdate', 'watchDocuments'],
+						operation: [
+							'getEntities',
+							'getCount',
+							'getEntitySchema',
+							'createOrUpdate',
+							'watchDocuments',
+						],
 					},
 				},
-				description: '1C obyektini seçin. Məs: Справочник/Kontragent, Документ/AlışSənədi.',
+				description: 'The 1C object, for example Справочник/Kontragent or Документ/AlışSənədi',
 				modes: [
 					{
-						displayName: 'Siyahıdan Seç',
+						displayName: 'From List',
 						name: 'list',
 						type: 'list',
-						placeholder: 'Obyekt axtar...',
-						typeOptions: { searchListMethod: 'getEntityTypes', searchable: true, searchFilterRequired: false },
-						hint: 'Metadata-dan obyekt seçin. Axtarış üçün yazmağa başlayın',
+						placeholder: 'Search for an object...',
+						typeOptions: {
+							searchListMethod: 'getEntityTypes',
+							searchable: true,
+							searchFilterRequired: false,
+						},
+						hint: 'Start typing to search',
 					},
 					{
-						displayName: 'Manual Daxil Et',
+						displayName: 'By Path',
 						name: 'name',
 						type: 'string',
-						placeholder: 'Məs: /Справочник/Kontragent',
-						validation: [{
-							type: 'regex',
-							properties: {
-								regex: '^(/?[А-Яа-яA-Za-zƏəĞğİıÖöŞşÜüÇç]+/[А-Яа-яA-Za-zƏəĞğİıÖöŞşÜüÇç]+)$',
-								errorMessage: 'Format düzgün deyil. Nümunə: /Справочник/Kontragent və ya Справочник/Kontragent',
+						placeholder: 'e.g. /Справочник/Kontragent',
+						validation: [
+							{
+								type: 'regex',
+								properties: {
+									regex: '^/?[^/\\s]+/[^/\\s]+$',
+									errorMessage: 'Use the Type/Name format, for example /Справочник/Kontragent',
+								},
 							},
-						}],
+						],
 					},
 				],
 			},
 
-			// === GETENTITIES PARAMETRLƏRİ ===
-
 			{
-				displayName: 'Hamısını Qaytar',
+				displayName: 'Return All',
 				name: 'returnAll',
 				type: 'boolean',
 				default: false,
 				displayOptions: { show: { operation: ['getEntities'] } },
-				description: 'Whether bütün nəticələr qaytarılsın, yoxsa yalnız limit daxilində',
+				description: 'Whether to return all results or only up to a given limit',
 			},
 			{
-				displayName: 'Səhifə',
+				displayName: 'Page',
 				name: 'page',
 				type: 'number',
 				typeOptions: { minValue: 1 },
 				default: 1,
 				displayOptions: { show: { operation: ['getEntities'], returnAll: [false] } },
-				description: 'Qaytarılacaq səhifə nömrəsi. İlk səhifə 1-dir.',
+				description: 'Page number, starting from 1',
 			},
 			{
-				displayName: 'Səhifə Ölçüsü',
+				displayName: 'Page Size',
 				name: 'pageSize',
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 200 },
 				default: 20,
 				displayOptions: { show: { operation: ['getEntities'], returnAll: [false] } },
-				description: 'Hər səhifədəki element sayı. Maksimum 200.',
+				description: 'Records per page, 200 at most',
 			},
 			{
-				displayName: 'Başlanğıc Tarix',
+				displayName: 'Start Date',
 				name: 'start',
 				type: 'dateTime',
 				default: '',
 				displayOptions: { show: { operation: ['getEntities'] } },
-				description: 'Sənədlər üçün başlanğıc tarix filteri (ISO format: 2024-01-01). Boş buraxılsa filter tətbiq olunmur.',
+				description: 'Return records dated on or after this moment',
 			},
 			{
-				displayName: 'Bitmə Tarixi',
+				displayName: 'End Date',
 				name: 'end',
 				type: 'dateTime',
 				default: '',
 				displayOptions: { show: { operation: ['getEntities'] } },
-				description: 'Sənədlər üçün bitmə tarix filteri (ISO format: 2024-12-31). Boş buraxılsa filter tətbiq olunmur.',
+				description: 'Return records dated on or before this moment',
 			},
 
-			// === GET ENTITY SCHEMA PARAMETRLƏRİ ===
-
 			{
-				displayName: 'Nümunə Sayı',
+				displayName: 'Sample Size',
 				name: 'schemaSampleSize',
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 5 },
 				default: 1,
 				displayOptions: { show: { operation: ['getEntitySchema'] } },
-				description: 'Strukturunu öyrənmək üçün neçə qeyd oxunsun. Daha çox qeyd daha yaxşı nümunə verər.',
+				description: 'How many records to read to build the structure',
 			},
 
-			// === CREATE OR UPDATE PARAMETRLƏRİ ===
-
 			{
-				displayName: 'Giriş Üsulu',
+				displayName: 'Input Mode',
 				name: 'inputMode',
 				type: 'options',
 				options: [
-					{ name: 'Sahə-Sahə Doldur', value: 'fieldsMode', description: 'Obyektin sahələri avtomatik kəşf edilir, dropdown-dan seçib dəyər daxil edirsiniz' },
-					{ name: 'Manual JSON', value: 'manualJson', description: 'JSON-u özünüz yazırsınız' },
+					{
+						name: 'Fields',
+						value: 'fieldsMode',
+						description: 'Pick field names from a list and enter values',
+					},
+					{ name: 'JSON', value: 'manualJson', description: 'Write the request body yourself' },
 				],
 				default: 'fieldsMode',
 				displayOptions: { show: { operation: ['createOrUpdate'] } },
-				description: 'Məlumatı necə daxil etmək istəyirsiniz? Sahə-Sahə Doldur — sistem obyektin strukturunu avtomatik öyrənib sahə adlarını təklif edir.',
+				description: 'How to provide the data',
 			},
 			{
-				displayName: 'Sahələr',
+				displayName: 'Fields',
 				name: 'fields',
-				placeholder: 'Sahə Əlavə Et',
-				description: '1C-yə göndəriləcək sahə-dəyər cütləri. Sistem obyektin JSON strukturundan sahə adlarını avtomatik təklif edir.',
+				placeholder: 'Add Field',
+				description: 'Field and value pairs sent to 1C',
 				type: 'fixedCollection',
 				typeOptions: { multipleValues: true },
 				default: {},
 				displayOptions: { show: { operation: ['createOrUpdate'], inputMode: ['fieldsMode'] } },
-				options: [{
-					name: 'field',
-					displayName: 'Sahə',
-					values: [
-						{
-							displayName: 'Sahə Adı',
-							name: 'name',
-							type: 'options',
-							typeOptions: {
-								loadOptionsMethod: 'getEntityFields',
-								loadOptionsDependsOn: ['entityPath'],
+				options: [
+					{
+						name: 'field',
+						displayName: 'Field',
+						values: [
+							{
+								displayName: 'Field Name or ID',
+								name: 'name',
+								type: 'options',
+								typeOptions: {
+									loadOptionsMethod: 'getEntityFields',
+									loadOptionsDependsOn: ['entityPath'],
+								},
+								default: '',
+								description:
+									'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 							},
-							default: '',
-							description: '1C obyektinin JSON sahə adı. Entity seçdikdən sonra avtomatik doldurulur.',
-						},
-						{
-							displayName: 'Dəyər',
-							name: 'value',
-							type: 'string',
-							default: '',
-							description: 'Bu sahə üçün dəyər. Məs: "Yeni Məhsul", "001", "2026-06-17"',
-						},
-					],
-				}],
+							{
+								displayName: 'Value',
+								name: 'value',
+								type: 'string',
+								default: '',
+								description: 'Value of the field',
+							},
+						],
+					},
+				],
 			},
 			{
 				displayName: 'JSON Body',
@@ -240,156 +267,160 @@ export class OneCKodyaz implements INodeType {
 				default: '{}',
 				required: true,
 				displayOptions: { show: { operation: ['createOrUpdate'], inputMode: ['manualJson'] } },
-				description: '1C-yə göndəriləcək JSON məlumat. Məs: {"Наименование": "Yeni Məhsul", "Код": "001"}',
+				description: 'Request body, for example {"Наименование": "New product", "Код": "001"}',
 			},
 
-			// === RAW REQUEST PARAMETRLƏRİ ===
-
 			{
-				displayName: 'URL Yolu',
+				displayName: 'URL Path',
 				name: 'rawUrl',
 				type: 'string',
 				default: '',
 				required: true,
 				displayOptions: { show: { operation: ['rawRequest'] } },
-				placeholder: '/GetMetadata və ya /Справочник/Kontragent',
-				description: 'Endpoint URL-i. Məs: /GetMetadata, /Справочник/Kontragent, /Документ/AlışSənədi.',
+				placeholder: '/GetMetadata or /Справочник/Kontragent',
+				description: 'Path relative to the Base URL',
 			},
 			{
-				displayName: 'Query Parametrləri',
+				displayName: 'Query Parameters',
 				name: 'rawQueryParams',
-				placeholder: 'Parametr Əlavə Et',
-				description: 'Sorğuya əlavə olunacaq query parametrləri (key=value)',
+				placeholder: 'Add Parameter',
+				description: 'Query string parameters',
 				type: 'fixedCollection',
 				typeOptions: { multipleValues: true },
 				default: {},
 				displayOptions: { show: { operation: ['rawRequest'] } },
-				options: [{
-					name: 'params',
-					displayName: 'Parametrlər',
-					values: [
-						{
-							displayName: 'Açar',
-							name: 'key',
-							type: 'string',
-							default: '',
-							description: 'Parametr adı. Məs: page, pageSize, count, start, end.',
-						},
-						{
-							displayName: 'Dəyər',
-							name: 'value',
-							type: 'string',
-							default: '',
-							description: 'Parametr dəyəri. Məs: 1, 20, TRUE, 2024-01-01.',
-						},
-					],
-				}],
+				options: [
+					{
+						name: 'params',
+						displayName: 'Parameters',
+						values: [
+							{
+								displayName: 'Key',
+								name: 'key',
+								type: 'string',
+								default: '',
+								description: 'Parameter name, for example page, pageSize, count, start or end',
+							},
+							{
+								displayName: 'Value',
+								name: 'value',
+								type: 'string',
+								default: '',
+								description: 'Parameter value',
+							},
+						],
+					},
+				],
 			},
 
-			// === WATCH PARAMETRLƏRİ ===
-
 			{
-				displayName: 'Səhifə Ölçüsü (İzləmə)',
+				displayName: 'Watch Page Size',
 				name: 'watchPageSize',
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 200 },
 				default: 50,
 				displayOptions: { show: { operation: ['watchDocuments'] } },
-				description: 'Hər yoxlamada maksimum neçə qeyd yoxlanılacaq',
+				description: 'Records per request while checking; all pages are read',
 			},
 			{
-				displayName: 'Geriyə Baxma Müddəti (dəqiqə)',
+				displayName: 'Lookback Minutes',
 				name: 'lookbackMinutes',
 				type: 'number',
 				typeOptions: { minValue: 1 },
 				default: 5,
 				displayOptions: { show: { operation: ['watchDocuments'] } },
-				description: 'Son neçə dəqiqəni yoxlasın. Schedule Trigger intervalı ilə eyni qoyun.',
+				description:
+					'How far back the first check looks. Later checks continue from the previous one.',
 			},
 			{
-				displayName: 'Xəta Olduqda Boş Çıxış',
+				displayName: 'Silent on Error',
 				name: 'silentOnError',
 				type: 'boolean',
 				default: true,
 				displayOptions: { show: { operation: ['watchDocuments', 'watchMetadata'] } },
-				description: 'Whether API xətası baş verdikdə boş nəticə qaytarılsın (iş axını dayanmır)',
+				description:
+					'Whether to return a no_change item instead of failing when the request errors',
 			},
 
-			// === BATCH PARAMETRLƏRİ ===
-
 			{
-				displayName: 'Obyektlər',
+				displayName: 'Objects',
 				name: 'entities',
-				placeholder: 'Obyekt Əlavə Et',
-				description: 'Oxunacaq 1C obyektlərinin siyahısı',
+				placeholder: 'Add Object',
+				description: 'The 1C objects to read',
 				type: 'fixedCollection',
 				typeOptions: { multipleValues: true, sortable: false },
 				default: {},
 				displayOptions: { show: { operation: ['batchRead'] } },
-				options: [{
-					name: 'entity',
-					displayName: 'Obyekt',
-					values: [
-						{
-							displayName: 'Obyekt',
-							name: 'entityPath',
-							type: 'resourceLocator',
-							default: { mode: 'list', value: '' },
-							required: true,
-							modes: [
-								{
-									displayName: 'Siyahıdan Seç',
-									name: 'list',
-									type: 'list',
-									placeholder: 'Obyekt axtar...',
-									typeOptions: { searchListMethod: 'getEntityTypes', searchable: true, searchFilterRequired: false },
-								},
-								{
-									displayName: 'Manual Daxil Et',
-									name: 'name',
-									type: 'string',
-									placeholder: 'Məs: /Справочник/Kontragent',
-								},
-							],
-						},
-						{
-							displayName: 'Etiket',
-							name: 'label',
-							type: 'string',
-							default: '',
-							description: 'Nəticədə bu obyektin məlumatlarını tanımaq üçün etiket. Məs: kontragentlər, satışlar',
-						},
-						{
-							displayName: 'Səhifə Ölçüsü',
-							name: 'pageSize',
-							type: 'number',
-							default: 50,
-							description: 'Bu obyekt üçün səhifə ölçüsü',
-						},
-						{
-							displayName: 'Maksimum Səhifə',
-							name: 'maxPages',
-							type: 'number',
-							default: 1,
-							description: 'Maksimum oxunacaq səhifə sayı (1 = yalnız ilk səhifə)',
-						},
-						{
-							displayName: 'Başlanğıc Tarix',
-							name: 'start',
-							type: 'dateTime',
-							default: '',
-							description: 'Sənədlər üçün başlanğıc tarix filteri',
-						},
-					],
-				}],
+				options: [
+					{
+						name: 'entity',
+						displayName: 'Object',
+						values: [
+							{
+								displayName: 'Label',
+								name: 'label',
+								type: 'string',
+								default: '',
+								description: 'Label added to the records of this object',
+							},
+							{
+								displayName: 'Max Pages',
+								name: 'maxPages',
+								type: 'number',
+								default: 1,
+								description: 'How many pages to read at most',
+							},
+							{
+								displayName: 'Object',
+								name: 'entityPath',
+								type: 'resourceLocator',
+								default: { mode: 'list', value: '' },
+								required: true,
+								modes: [
+									{
+										displayName: 'From List',
+										name: 'list',
+										type: 'list',
+										placeholder: 'Search for an object...',
+										typeOptions: {
+											searchListMethod: 'getEntityTypes',
+											searchable: true,
+											searchFilterRequired: false,
+										},
+									},
+									{
+										displayName: 'By Path',
+										name: 'name',
+										type: 'string',
+										placeholder: 'e.g. /Справочник/Kontragent',
+									},
+								],
+							},
+							{
+								displayName: 'Page Size',
+								name: 'pageSize',
+								type: 'number',
+								default: 50,
+								description: 'Records per page for this object',
+							},
+							{
+								displayName: 'Start Date',
+								name: 'start',
+								type: 'dateTime',
+								default: '',
+								description: 'Return records dated on or after this moment',
+							},
+						],
+					},
+				],
 			},
 			{
-				displayName: 'Xəta Olduqda Davam Et',
+				displayName: 'Continue on Object Error',
 				name: 'continueOnError',
 				type: 'boolean',
 				default: true,
 				displayOptions: { show: { operation: ['batchRead'] } },
-				description: 'Whether xəta olduqda digər obyektlərin oxunmasına davam edilsin',
+				description: 'Whether to keep reading the other objects when one fails',
 			},
 		],
 	};
@@ -403,362 +434,273 @@ export class OneCKodyaz implements INodeType {
 		const items = this.getInputData();
 		const operation = this.getNodeParameter('operation', 0) as string;
 
-		// ==========================================
-		// === GETMETADATA ===
-		// ==========================================
-		if (operation === 'getMetadata') {
-			const metadata = await oneCApiRequest.call(this, 'GET', '/GetMetadata');
-			return [metadata.map((item: IDataObject) => ({ json: item }))];
-		}
-
-		// ==========================================
-		// === GETENTITIES ===
-		// ==========================================
-		if (operation === 'getEntities') {
-			const entityPath = extractEntityPath(this.getNodeParameter('entityPath', 0));
-			if (!entityPath) throw new NodeOperationError(this.getNode(), 'Obyekt seçilməyib');
-
-			const returnAll = this.getNodeParameter('returnAll', 0, false) as boolean;
-			const pageSize = this.getNodeParameter('pageSize', 0, 20) as number;
-			const startDate = this.getNodeParameter('start', 0, '') as string;
-			const endDate = this.getNodeParameter('end', 0, '') as string;
-			const qs: IDataObject = {};
-
-			if (returnAll) {
-				qs.pageSize = '200';
-				const MAX_PAGES = 10000;
-					const MAX_RECORDS = 50000;
-				let page = 1;
-				const allData: IDataObject[] = [];
-				while (page <= MAX_PAGES) {
-					qs.page = String(page);
-					if (startDate) qs.start = startDate;
-					if (endDate) qs.end = endDate;
-					const response = (await oneCApiRequest.call(this, 'GET', entityPath, qs)) as {
-						meta: { total: number; page: number; totalPages: number };
-						data: IDataObject[];
-					};
-					const data = response?.data || [];
-						if (allData.length > MAX_RECORDS) {
-							throw new NodeOperationError(this.getNode(), `returnAll ${MAX_RECORDS.toLocaleString()} qeydi aşdı (cəmi: ${allData.length.toLocaleString()}). Zəhmət olmasa page/pageSize parametrləri ilə manual səhifələmə istifadə edin.`);
-						}
-					allData.push(...data);
-					const meta = response?.meta;
-					if (!meta || meta.page >= meta.totalPages) break;
-					page++;
-				}
-				if (page > MAX_PAGES) {
-					throw new NodeOperationError(this.getNode(), `Maksimum səhifə limitinə çatıldı (${MAX_PAGES}). API-dən gələn pagination məlumatları uyğunsuz ola bilər.`);
-				}
-				return [allData.map((item) => ({ json: item }))];
-			}
-
-			const page = this.getNodeParameter('page', 0, 1) as number;
-			qs.page = String(page);
-			qs.pageSize = String(pageSize);
-			if (startDate) qs.start = startDate;
-			if (endDate) qs.end = endDate;
-			const response = await oneCApiRequest.call(this, 'GET', entityPath, qs);
-			const responseObj = response as { data?: IDataObject[] };
-			const data = responseObj?.data || (Array.isArray(response) ? response : [response]);
-			const resultData = Array.isArray(data) ? data : [data];
-			return [resultData.map((item) => ({ json: item }))];
-		}
-
-		// ==========================================
-		// === GETCOUNT ===
-		// ==========================================
-		if (operation === 'getCount') {
-			const entityPath = extractEntityPath(this.getNodeParameter('entityPath', 0));
-			if (!entityPath) throw new NodeOperationError(this.getNode(), 'Obyekt seçilməyib');
-			const response = await oneCApiRequest.call(this, 'GET', entityPath, { count: 'TRUE' });
-			return [[{ json: response as IDataObject }]];
-		}
-
-		// ==========================================
-		// === GET ENTITY SCHEMA ===
-		// ==========================================
-		if (operation === 'getEntitySchema') {
-			const entityPath = extractEntityPath(this.getNodeParameter('entityPath', 0));
-			if (!entityPath) throw new NodeOperationError(this.getNode(), 'Obyekt seçilməyib');
-			const sampleSize = (this.getNodeParameter('schemaSampleSize', 0, 1) as number) || 1;
-			const response = (await oneCApiRequest.call(this, 'GET', entityPath, { pageSize: String(Math.min(sampleSize, 5)), page: '1' })) as {
-				meta: { total: number };
-				data: IDataObject[];
-			};
-			const records = response?.data || [];
-			if (records.length === 0) {
-				return [[{ json: { _message: 'Bu obyektdə heç bir qeyd yoxdur. Struktur müəyyən edilə bilmədi.', _total: response?.meta?.total || 0 } }]];
-			}
-			const schema: IDataObject = {};
-			for (const record of records) {
-				for (const key of Object.keys(record)) {
-					if (!(key in schema)) {
-						const val = record[key];
-						schema[key] = { type: typeof val, example: val };
-					}
-				}
-			}
-			return [[{ json: { _entity: entityPath, _totalRecords: response?.meta?.total || 0, _sampleCount: records.length, _schema: schema, _sampleRecords: records } }]];
-		}
-
-		// ==========================================
-		// === CREATE OR UPDATE ===
-		// ==========================================
-		if (operation === 'createOrUpdate') {
-			const entityPath = extractEntityPath(this.getNodeParameter('entityPath', 0));
-			if (!entityPath) throw new NodeOperationError(this.getNode(), 'Obyekt seçilməyib');
-
-			const inputMode = this.getNodeParameter('inputMode', 0, 'fieldsMode') as string;
-			let body: IDataObject;
-
-			if (inputMode === 'fieldsMode') {
-				const rawFields = this.getNodeParameter('fields.field', 0, []) as Array<{ name: string; value: string }>;
-				body = {};
-				for (const field of rawFields) {
-					if (field.name) {
-						body[field.name] = field.value;
-					}
-				}
-				if (Object.keys(body).length === 0) {
-					throw new NodeOperationError(this.getNode(), 'Heç bir sahə doldurulmayıb. +Sahə Əlavə Et düyməsi ilə ən azı bir sahə əlavə edin.');
-				}
-			} else {
-				const rawBody = this.getNodeParameter('jsonBody', 0, '{}') as string;
-				try { body = JSON.parse(rawBody) as IDataObject; }
-				catch { throw new NodeOperationError(this.getNode(), 'JSON Body düzgün formatda deyil.'); }
-			}
-
-			const response = await oneCApiRequest.call(this, 'POST', entityPath, {}, body);
-			return [[{ json: { _entity: entityPath, _operation: 'createOrUpdate', _result: response } }]];
-		}
-
-		// ==========================================
-		// === RAW REQUEST ===
-		// ==========================================
-		if (operation === 'rawRequest') {
-			const rawUrl = this.getNodeParameter('rawUrl', 0, '') as string;
-			if (!rawUrl) throw new NodeOperationError(this.getNode(), 'URL yolu boş ola bilməz');
-
-			const rawQueryParams = this.getNodeParameter('rawQueryParams', 0, {}) as IDataObject;
-			const qs: IDataObject = {};
-			const params = rawQueryParams?.params as IDataObject[] | undefined;
-			if (params) {
-				for (const param of params) {
-					if (param.key) qs[param.key as string] = param.value;
-				}
-			}
-
-			const response = await oneCApiRequest.call(this, 'GET', rawUrl, qs);
-			const data = (response as { data?: IDataObject[] })?.data || response;
-			const resultData = Array.isArray(data) ? data : [data];
-			return [resultData.map((item) => ({ json: item }))];
-		}
-
-		// ==========================================
-		// === WATCH METADATA ===
-		// ==========================================
-		if (operation === 'watchMetadata') {
-			const silentOnError = this.getNodeParameter('silentOnError', 0, true) as boolean;
+		if (operation === 'watchMetadata' || operation === 'watchDocuments') {
 			try {
-				const result = await watchMetadataChanges.call(this);
-				return [result];
+				const watch = operation === 'watchMetadata' ? watchMetadataChanges : watchDocumentChanges;
+				const rows = await watch.call(this);
+				return [rows.map((json) => ({ json, pairedItem: { item: 0 } }))];
 			} catch (error) {
-				if (silentOnError) {
-					return [[{ json: { _status: 'no_change', _reason: 'API error, silent mode' } as IDataObject }]];
+				if (this.getNodeParameter('silentOnError', 0, true) as boolean) {
+					const json = { _status: 'no_change', _reason: (error as Error).message };
+					return [[{ json, pairedItem: { item: 0 } }]];
 				}
-				throw new NodeOperationError(this.getNode(), ensureError(error));
+				throw new NodeOperationError(this.getNode(), error as Error);
 			}
 		}
 
-		// ==========================================
-		// === WATCH DOCUMENTS ===
-		// ==========================================
-		if (operation === 'watchDocuments') {
-			const silentOnError = this.getNodeParameter('silentOnError', 0, true) as boolean;
+		const returnData: INodeExecutionData[] = [];
+
+		for (let i = 0; i < items.length; i++) {
 			try {
-				const result = await watchDocumentChanges.call(this);
-				return [result];
+				const rows = await runOperation.call(this, operation, i);
+				for (const json of rows) returnData.push({ json, pairedItem: { item: i } });
 			} catch (error) {
-				if (silentOnError) {
-					return [[{ json: { _status: 'no_change', _reason: 'API error, silent mode' } as IDataObject }]];
-				}
-				throw new NodeOperationError(this.getNode(), ensureError(error));
-			}
-		}
-
-		// ==========================================
-		// === BATCH READ ===
-		// ==========================================
-		if (operation === 'batchRead') {
-			const returnData: INodeExecutionData[] = [];
-			const continueOnError = this.getNodeParameter('continueOnError', 0, true) as boolean;
-
-			for (let i = 0; i < items.length; i++) {
-				const rawEntities = this.getNodeParameter('entities.entity', i, []) as Array<{
-					entityPath: string | { __rl: boolean; value: string; mode: string };
-					pageSize: number;
-					maxPages: number;
-					start: string;
-					label: string;
-				}>;
-
-				if (!rawEntities || rawEntities.length === 0) {
-					returnData.push({
-						json: { error: 'Heç bir obyekt seçilməyib', batchSize: 0, results: [] },
-						pairedItem: { item: i },
-					});
+				if (this.continueOnFail()) {
+					returnData.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
 					continue;
 				}
-
-				const batchResult: Array<{ entity: string; label: string; count: number; data: IDataObject[] }> = [];
-				const errors: Array<{ entity: string; label: string; error: string }> = [];
-
-				for (const rawEntity of rawEntities) {
-					const entityPath: string = extractEntityPath(rawEntity.entityPath);
-					let label: string = rawEntity.label;
-					if (!label) label = entityPath.split('/').pop() || entityPath;
-					if (!entityPath) {
-						errors.push({ entity: '', label, error: 'Obyekt seçilməyib' });
-						continue;
-					}
-
-					try {
-						const pageSize = rawEntity.pageSize || 50;
-						const maxPages = rawEntity.maxPages || 1;
-						const startDate = rawEntity.start || '';
-						let allData: IDataObject[] = [];
-						let currentPage = 1;
-
-						while (currentPage <= maxPages) {
-							const qs: IDataObject = { pageSize: String(pageSize), page: String(currentPage) };
-							if (startDate) qs.start = startDate;
-							const response = (await oneCApiRequest.call(this, 'GET', entityPath, qs)) as {
-								meta: { total: number; page: number; totalPages: number };
-								data: IDataObject[];
-							};
-							const data = response?.data || [];
-							allData = allData.concat(data);
-							const meta = response?.meta;
-							if (!meta || meta.page >= meta.totalPages) break;
-							currentPage++;
-						}
-
-						const labeledData = allData.map((record) => ({ ...record, _batchLabel: label, _batchEntity: entityPath }));
-						batchResult.push({ entity: entityPath, label, count: allData.length, data: labeledData });
-					} catch (error) {
-						const errMsg = error instanceof Error ? error.message : String(error);
-						if (continueOnError) {
-							errors.push({ entity: entityPath, label, error: errMsg });
-						} else {
-							throw new NodeOperationError(this.getNode(), ensureError(error), { itemIndex: i });
-						}
-					}
-				}
-
-				returnData.push({
-					json: {
-						batchSize: rawEntities.length,
-						successfulCount: batchResult.length,
-						errorCount: errors.length,
-						results: batchResult,
-						errors: errors.length > 0 ? errors : undefined,
-					},
-					pairedItem: { item: i },
-				});
+				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
 			}
-
-			return [returnData];
 		}
 
-		throw new NodeOperationError(this.getNode(), `Naməlum əməliyyat: ${operation}`);
+		return [returnData];
 	}
 }
 
-// ==========================================
-// === HELPER FUNKSİYALAR ===
-// ==========================================
-
-function ensureError(err: unknown): Error {
-	if (err instanceof Error) return err;
-	return new Error(String(err));
+function toRows(response: unknown): IDataObject[] {
+	const data = (response as { data?: unknown })?.data ?? response;
+	return (Array.isArray(data) ? data : [data]) as IDataObject[];
 }
 
-function extractEntityPath(raw: unknown): string {
-	if (typeof raw === 'string') return raw;
-	if (raw && typeof raw === 'object' && 'value' in raw) {
-		return (raw as { value: string }).value;
+function requireEntityPath(this: IExecuteFunctions, i: number): string {
+	const entityPath = extractEntityPath(this.getNodeParameter('entityPath', i));
+	if (!entityPath)
+		throw new NodeOperationError(this.getNode(), 'No 1C object is selected', { itemIndex: i });
+	return entityPath;
+}
+
+function dateFilter(this: IExecuteFunctions, start: string, end: string): IDataObject {
+	const qs: IDataObject = {};
+	if (start) qs.start = toOneCDateTime(start, this.getTimezone());
+	if (end) qs.end = toOneCDateTime(end, this.getTimezone());
+	return qs;
+}
+
+async function runOperation(
+	this: IExecuteFunctions,
+	operation: string,
+	i: number,
+): Promise<IDataObject[]> {
+	if (operation === 'getMetadata') {
+		return toRows(await oneCApiRequest.call(this, 'GET', '/GetMetadata'));
 	}
-	return '';
+
+	if (operation === 'getEntities') {
+		const entityPath = requireEntityPath.call(this, i);
+		const qs = dateFilter.call(
+			this,
+			this.getNodeParameter('start', i, '') as string,
+			this.getNodeParameter('end', i, '') as string,
+		);
+
+		if (this.getNodeParameter('returnAll', i, false) as boolean) {
+			return await fetchPages.call(this, entityPath, { ...qs, pageSize: '200' }, 10000);
+		}
+
+		qs.page = String(this.getNodeParameter('page', i, 1));
+		qs.pageSize = String(this.getNodeParameter('pageSize', i, 20));
+		return toRows(await oneCApiRequest.call(this, 'GET', entityPath, qs));
+	}
+
+	if (operation === 'getCount') {
+		const entityPath = requireEntityPath.call(this, i);
+		return [(await oneCApiRequest.call(this, 'GET', entityPath, { count: 'TRUE' })) as IDataObject];
+	}
+
+	if (operation === 'getEntitySchema') {
+		const entityPath = requireEntityPath.call(this, i);
+		const sampleSize = (this.getNodeParameter('schemaSampleSize', i, 1) as number) || 1;
+		const response = (await oneCApiRequest.call(this, 'GET', entityPath, {
+			pageSize: String(Math.min(sampleSize, 5)),
+			page: '1',
+		})) as { meta?: { total: number }; data?: IDataObject[] };
+		const records = response?.data ?? [];
+		const total = response?.meta?.total ?? 0;
+
+		if (records.length === 0) {
+			return [
+				{ _message: 'The object has no records, so its structure is unknown.', _total: total },
+			];
+		}
+
+		const schema: IDataObject = {};
+		for (const record of records) {
+			for (const [key, value] of Object.entries(record)) {
+				if (!(key in schema)) schema[key] = { type: typeof value, example: value };
+			}
+		}
+		return [
+			{
+				_entity: entityPath,
+				_totalRecords: total,
+				_sampleCount: records.length,
+				_schema: schema,
+				_sampleRecords: records,
+			},
+		];
+	}
+
+	if (operation === 'createOrUpdate') {
+		const entityPath = requireEntityPath.call(this, i);
+		let body: IDataObject = {};
+
+		if ((this.getNodeParameter('inputMode', i, 'fieldsMode') as string) === 'fieldsMode') {
+			const fields = this.getNodeParameter('fields.field', i, []) as Array<{
+				name: string;
+				value: string;
+			}>;
+			for (const field of fields) {
+				if (field.name) body[field.name] = field.value;
+			}
+			if (Object.keys(body).length === 0) {
+				throw new NodeOperationError(this.getNode(), 'Add at least one field', { itemIndex: i });
+			}
+		} else {
+			const raw = this.getNodeParameter('jsonBody', i, '{}') as string | IDataObject;
+			try {
+				body = typeof raw === 'string' ? (JSON.parse(raw) as IDataObject) : raw;
+			} catch {
+				throw new NodeOperationError(this.getNode(), 'JSON Body is not valid JSON', {
+					itemIndex: i,
+				});
+			}
+		}
+
+		const response = await oneCApiRequest.call(this, 'POST', entityPath, {}, body);
+		return [{ _entity: entityPath, _operation: 'createOrUpdate', _result: response }];
+	}
+
+	if (operation === 'rawRequest') {
+		const rawUrl = this.getNodeParameter('rawUrl', i, '') as string;
+		if (!rawUrl)
+			throw new NodeOperationError(this.getNode(), 'URL Path is empty', { itemIndex: i });
+
+		const qs: IDataObject = {};
+		const params = this.getNodeParameter('rawQueryParams.params', i, []) as IDataObject[];
+		for (const param of params) {
+			if (param.key) qs[param.key as string] = param.value;
+		}
+		return toRows(await oneCApiRequest.call(this, 'GET', rawUrl, qs));
+	}
+
+	if (operation === 'batchRead') {
+		return [await readBatch.call(this, i)];
+	}
+
+	throw new NodeOperationError(this.getNode(), `Unknown operation: ${operation}`, { itemIndex: i });
 }
 
-// ==========================================
-// === WATCH FUNKSİYALARI ===
-// ==========================================
+async function readBatch(this: IExecuteFunctions, i: number): Promise<IDataObject> {
+	const continueOnError = this.getNodeParameter('continueOnError', i, true) as boolean;
+	const entities = this.getNodeParameter('entities.entity', i, []) as Array<{
+		entityPath: unknown;
+		pageSize?: number;
+		maxPages?: number;
+		start?: string;
+		label?: string;
+	}>;
+	if (entities.length === 0) {
+		throw new NodeOperationError(this.getNode(), 'Add at least one object', { itemIndex: i });
+	}
 
-async function watchMetadataChanges(this: IExecuteFunctions): Promise<INodeExecutionData[]> {
+	const results: IDataObject[] = [];
+	const errors: IDataObject[] = [];
+
+	for (const entity of entities) {
+		const entityPath = extractEntityPath(entity.entityPath);
+		const label = entity.label || entityPath.split('/').pop() || entityPath;
+
+		try {
+			if (!entityPath) throw new NodeOperationError(this.getNode(), 'No 1C object is selected');
+			const qs = dateFilter.call(this, entity.start ?? '', '');
+			qs.pageSize = String(entity.pageSize || 50);
+			const records = await fetchPages.call(this, entityPath, qs, entity.maxPages || 1);
+			const data = records.map((record) => ({
+				...record,
+				_batchLabel: label,
+				_batchEntity: entityPath,
+			}));
+			results.push({ entity: entityPath, label, count: data.length, data });
+		} catch (error) {
+			if (!continueOnError)
+				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+			errors.push({ entity: entityPath, label, error: (error as Error).message });
+		}
+	}
+
+	return {
+		batchSize: entities.length,
+		successfulCount: results.length,
+		errorCount: errors.length,
+		results,
+		...(errors.length > 0 ? { errors } : {}),
+	};
+}
+
+async function watchMetadataChanges(this: IExecuteFunctions): Promise<IDataObject[]> {
 	const staticData = this.getWorkflowStaticData('node');
-	const lastHash = (staticData.lastHash as string) || '';
+	const metadata = (await oneCApiRequest.call(this, 'GET', '/GetMetadata')) as MetadataItem[];
+	const current = metadata.map(metadataKey).sort();
+	const previous = staticData.lastKeys as string[] | undefined;
+	staticData.lastKeys = current;
 
-	const metadata = (await oneCApiRequest.call(this, 'GET', '/GetMetadata')) as IDataObject[];
-	const currentHash = JSON.stringify(metadata.map((m) => `${m.tip}|${m.ad}`).sort());
-
-	if (!lastHash) {
-		staticData.lastHash = currentHash;
-		return [{ json: { _status: 'initialized', _message: 'İlk yoxlama — metadata yadda saxlanıldı', count: metadata.length } }];
+	// Versions before 1.0.0 stored a string here; treat that as a first run.
+	if (!Array.isArray(previous)) {
+		return [
+			{ _status: 'initialized', _message: 'Metadata saved for comparison', count: current.length },
+		];
 	}
 
-	if (lastHash === currentHash) {
-		return [{ json: { _status: 'no_change', _message: 'Heç bir dəyişiklik yoxdur', count: metadata.length } }];
+	const { added, removed } = diffKeys(previous, current);
+	const results: IDataObject[] = [];
+	if (added.length > 0) {
+		const addedKeys = new Set(added);
+		const items = metadata.filter((item) => addedKeys.has(metadataKey(item)));
+		results.push({ changeType: 'added', items, count: items.length });
+	}
+	if (removed.length > 0) {
+		const items = removed.map((key) => {
+			const [tip, ad] = key.split('|');
+			return { tip, ad };
+		});
+		results.push({ changeType: 'removed', items, count: items.length });
 	}
 
-	const prevKeys = (staticData.lastKeys as string) || '';
-	const prevKeySet = new Set(prevKeys ? prevKeys.split('|') : []);
-	const currKeySet = new Set(metadata.map((m) => `${m.tip}|${m.ad}`));
-
-	const added = metadata.filter((m) => !prevKeySet.has(`${m.tip}|${m.ad}`));
-	const removed = prevKeys ? currKeySet.size < prevKeySet.size + added.length : false;
-
-	staticData.lastHash = currentHash;
-	staticData.lastKeys = Array.from(currKeySet).join('|');
-
-	const results: INodeExecutionData[] = [];
-	if (added.length > 0) results.push({ json: { changeType: 'added', items: added, count: added.length } });
-	if (removed) results.push({ json: { changeType: 'removed', _message: 'Bəzi obyektlər silinib' } });
-	if (results.length === 0) results.push({ json: { _status: 'no_change', count: metadata.length } });
-
-	return results;
+	return results.length > 0 ? results : [{ _status: 'no_change', count: current.length }];
 }
 
-async function watchDocumentChanges(this: IExecuteFunctions): Promise<INodeExecutionData[]> {
-	const entityPath = extractEntityPath(this.getNodeParameter('entityPath', 0));
-	if (!entityPath) return [{ json: { _status: 'error', _message: 'Obyekt seçilməyib' } }];
-
+async function watchDocumentChanges(this: IExecuteFunctions): Promise<IDataObject[]> {
+	const entityPath = requireEntityPath.call(this, 0);
 	const pageSize = (this.getNodeParameter('watchPageSize', 0) as number) || 50;
 	const lookbackMinutes = (this.getNodeParameter('lookbackMinutes', 0) as number) || 5;
 	const staticData = this.getWorkflowStaticData('node');
-	const lastChecked = (staticData.lastChecked as string) || '';
 	const now = new Date();
+	const since =
+		(staticData.lastChecked as string) ||
+		new Date(now.getTime() - lookbackMinutes * 60 * 1000).toISOString();
 
-	let startDate: string;
-	if (lastChecked) {
-		startDate = lastChecked;
-	} else {
-		startDate = new Date(now.getTime() - lookbackMinutes * 60 * 1000).toISOString();
-	}
-
-	const response = (await oneCApiRequest.call(this, 'GET', entityPath, {
-		pageSize: String(pageSize),
-		page: '1',
-		start: startDate,
-	})) as { meta: { total: number; page: number; totalPages: number }; data: IDataObject[] };
-
-	const records = response?.data || [];
+	const records = await fetchPages.call(
+		this,
+		entityPath,
+		{ ...dateFilter.call(this, since, ''), pageSize: String(pageSize) },
+		1000,
+	);
+	// Saved only after a successful read, so a failed check is repeated next time.
 	staticData.lastChecked = now.toISOString();
 
-	if (records.length > 0) {
-		return records.map((record) => ({ json: { ...record, _detectedAt: now.toISOString(), _entityPath: entityPath } }));
+	const detectedAt = now.toISOString();
+	if (records.length === 0) {
+		return [{ _status: 'no_change', _checkedAt: detectedAt, _entityPath: entityPath }];
 	}
-
-	return [{ json: { _status: 'no_change', _message: 'Yeni qeyd yoxdur', _checkedAt: now.toISOString(), _entityPath: entityPath } }];
+	return records.map((record) => ({ ...record, _detectedAt: detectedAt, _entityPath: entityPath }));
 }

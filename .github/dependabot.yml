@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # @n8n/node-cli pins an exact eslint version
+      - dependency-name: "eslint"
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
