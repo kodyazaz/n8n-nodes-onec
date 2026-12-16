@@ -1,7 +1,9 @@
 import type { ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
 import { oneCApiRequest } from '../shared/transport';
 
-export async function getEntityFields(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+export async function getEntityFields(
+	this: ILoadOptionsFunctions,
+): Promise<INodePropertyOptions[]> {
 	const rawEntityPath = this.getNodeParameter('entityPath', 0) as
 		| string
 		| { value: string; mode: string };
@@ -12,7 +14,7 @@ export async function getEntityFields(this: ILoadOptionsFunctions): Promise<INod
 	} else if (typeof rawEntityPath === 'string') {
 		entityPath = rawEntityPath;
 	} else {
-		return [{ name: '— Əvvəlcə obyekt seçin —', value: '' }];
+		return [{ name: 'Select an Object First', value: '' }];
 	}
 
 	try {
@@ -23,7 +25,7 @@ export async function getEntityFields(this: ILoadOptionsFunctions): Promise<INod
 
 		const records = response?.data || [];
 		if (records.length === 0) {
-			return [{ name: '— Bu obyektdə qeyd yoxdur —', value: '' }];
+			return [{ name: 'The Object Has No Records', value: '' }];
 		}
 
 		const fields: INodePropertyOptions[] = [];
@@ -36,7 +38,7 @@ export async function getEntityFields(this: ILoadOptionsFunctions): Promise<INod
 				seen.add(key);
 
 				const val = record[key];
-				const typeLabel = val === null || val === undefined ? ' (boş)' : ` (${typeof val})`;
+				const typeLabel = val === null || val === undefined ? ' (empty)' : ` (${typeof val})`;
 				fields.push({
 					name: `${key}${typeLabel}`,
 					value: key,
@@ -46,6 +48,6 @@ export async function getEntityFields(this: ILoadOptionsFunctions): Promise<INod
 
 		return fields.sort((a, b) => String(a.value).localeCompare(String(b.value)));
 	} catch {
-		return [{ name: '— API xətası — strukturu öyrənmək mümkün olmadı —', value: '' }];
+		return [{ name: 'Could Not Read the Structure', value: '' }];
 	}
 }

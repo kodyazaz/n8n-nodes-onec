@@ -5,20 +5,16 @@ import type {
 } from 'n8n-workflow';
 import { oneCApiRequest } from '../shared/transport';
 
-type MetadataItem = {
-	tip: string;
-	ad: string;
-	sinonim: string;
-};
+import type { MetadataItem } from '../shared/helpers';
 
-// Metadata keşi — 5 dəqiqə TTL ilə, hər credential üçün ayrı
+// Metadata is cached per credential for five minutes
 interface CacheEntry {
 	data: MetadataItem[];
 	timestamp: number;
 }
 
 const metadataCacheMap = new Map<string, CacheEntry>();
-const CACHE_TTL = 5 * 60 * 1000; // 5 dəqiqə
+const CACHE_TTL = 5 * 60 * 1000;
 
 async function getCacheKey(context: ILoadOptionsFunctions): Promise<string> {
 	const credentials = await context.getCredentials('oneCApi');
@@ -29,7 +25,6 @@ export async function getEntityTypes(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	// Keşdən oxu və ya API çağır
 	let metadata: MetadataItem[];
 
 	const cacheKey = await getCacheKey(this);
@@ -48,14 +43,14 @@ export async function getEntityTypes(
 		const lowerFilter = filter.toLowerCase();
 		results = results.filter(
 			(item) =>
-				item.sinonim.toLowerCase().includes(lowerFilter) ||
+				(item.sinonim ?? '').toLowerCase().includes(lowerFilter) ||
 				item.ad.toLowerCase().includes(lowerFilter) ||
 				item.tip.toLowerCase().includes(lowerFilter),
 		);
 	}
 
 	const mappedResults: INodeListSearchItems[] = results.map((item) => ({
-		name: `${item.sinonim} (${item.tip})`,
+		name: `${item.sinonim || item.ad} (${item.tip})`,
 		value: `/${encodeURIComponent(item.tip)}/${encodeURIComponent(item.ad)}`,
 		description: `${item.tip} — ${item.ad}`,
 	}));

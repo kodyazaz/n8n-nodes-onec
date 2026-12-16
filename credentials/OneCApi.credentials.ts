@@ -13,7 +13,7 @@ export class OneCApi implements ICredentialType {
 
 	icon: Icon = { light: 'file:../icons/onec.svg', dark: 'file:../icons/onec.dark.svg' };
 
-	documentationUrl = 'https://docs.n8n.io/integrations/builtin/';
+	documentationUrl = 'https://github.com/kodyazaz/n8n-nodes-onec#credentials';
 
 	properties: INodeProperties[] = [
 		{
@@ -21,26 +21,25 @@ export class OneCApi implements ICredentialType {
 			name: 'baseUrl',
 			type: 'string',
 			default: '',
-			placeholder: 'http://SIZIN_SERVER/SIZIN_BAZA/hs/api',
-			description:
-				'1C serverin tam URL ünvanı. Format: http://{server}/{baza_adı}/hs/api',
+			placeholder: 'http://server/base/hs/api',
+			description: 'Address of the 1C HTTP service, in the form http://server/base/hs/api',
 		},
 		{
-			displayName: 'İstifadəçi Adı',
+			displayName: 'User',
 			name: 'user',
 			type: 'string',
 			default: '',
-			description: '1C serverinə giriş üçün istifadəçi adı',
+			description: '1C infobase user',
 		},
 		{
-			displayName: 'Şifrə',
+			displayName: 'Password',
 			name: 'password',
 			type: 'string',
 			typeOptions: {
 				password: true,
 			},
 			default: '',
-			description: '1C serverinə giriş üçün şifrə. Production mühitdə boş qoymayın.',
+			description: 'Password of the 1C user. Do not leave it empty in production.',
 		},
 	];
 
